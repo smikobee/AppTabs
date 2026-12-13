@@ -1,5 +1,6 @@
-# AppTabs auto-update: keeps this folder in step with GitHub
-# (github.com/smikobee/AppTabs), and whenever the code changes (from GitHub
+# AppTabs auto-update: keeps this folder in step with GitHub's dev branch
+# (github.com/smikobee/AppTabs: changes are tested here first, then merged
+# into main, which is what people download), and whenever the code changes (from GitHub
 # or edited here), rebuilds and restarts AppTabs. Leave it running; close
 # this window to stop it.
 $ErrorActionPreference = 'Continue'
@@ -14,7 +15,7 @@ $watch = @('src', 'Cargo.toml', 'build.rs', 'apptabs.rc', 'assets', 'fonts')
 $exe = Join-Path $PSScriptRoot 'target\release\apptabs.exe'
 
 $repo = 'smikobee/AppTabs'
-$branch = 'main'
+$branch = 'dev'
 # What's brought over from GitHub (the build output and your own files stay).
 $synced = @('src', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'apptabs.rc', 'assets', 'fonts', 'autoupdate.ps1', 'autoupdate.bat', 'update.bat', 'README.md', 'LICENSE', '.gitignore')
 $shaFile = Join-Path $PSScriptRoot '.synced-commit'
