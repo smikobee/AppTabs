@@ -34,6 +34,7 @@ mod visibility;
 mod zorder;
 mod fonts;
 mod glass;
+mod update;
 #[allow(dead_code)] // shared with SideDock; not every helper is used here
 mod icons;
 #[allow(dead_code)]
@@ -110,10 +111,17 @@ const T_PUSH: usize = 12;
 const T_RESCUE: usize = 14;
 /// The open app's tab sliding out (or back in).
 const T_HL: usize = 20;
+/// Update checks: a minute after starting, then once a day.
+const T_UPDATE_FIRST: usize = 21;
+const T_UPDATE_DAILY: usize = 22;
 /// Posted (from a helper thread) once a restarted app has fully closed.
 const WM_RESTARTED: u32 = WM_APP + 3;
 /// An app ended from its tab's menu has gone (wParam = its process id).
 const WM_ENDED: u32 = WM_APP + 7;
+/// Updates: one found, one downloaded and ready (quit now), or the download failed.
+const WM_UPDATE_FOUND: u32 = WM_APP + 20;
+const WM_UPDATE_READY: u32 = WM_APP + 21;
+const WM_UPDATE_FAILED: u32 = WM_APP + 22;
 /// A double-tap of the close key (from the keyboard hook).
 const WM_DOUBLE_TAP: u32 = WM_APP + 5;
 
@@ -3192,6 +3200,7 @@ const CMD_RESCUE: usize = 9;
 const CMD_MAXIMIZED: usize = 10;
 const CMD_END_THIS: usize = 60;
 const CMD_FREE_THIS: usize = 61;
+const CMD_UPDATE: usize = 62;
 const CMD_OPEN_BY: usize = 40; // + 0..2
 const CMD_EDGE: usize = 10; // + 0..3
 const CMD_MONITOR: usize = 20; // + 0..16
@@ -3202,6 +3211,10 @@ const CMD_GROUP: usize = 3000; // + group index
 /// The tray menu, and the right-click menu on a tab (`on` = that dock).
 unsafe fn tray_menu(on: Option<usize>) {
     let m = CreatePopupMenu();
+    if let Some((v, _)) = update::FOUND.lock().ok().and_then(|f| f.clone()) {
+        menu_add(m, CMD_UPDATE, &format!("Update to {v}"), false, true);
+        menu_sep(m);
+    }
     if let Some(i) = on {
         let name = app().docks[i].e.name.clone();
         menu_add(m, CMD_OPEN, &format!("Open {}", name.replace('&', "&&")), false, true);
@@ -3335,6 +3348,7 @@ unsafe fn tray_menu(on: Option<usize>) {
             settings_ui::reload_values();
         }
         CMD_SETTINGS => settings_ui::open(),
+        CMD_UPDATE => update::install(app().host as isize, WM_UPDATE_READY, WM_UPDATE_FAILED),
         CMD_QUIT => {
             DestroyWindow(app().host);
         }
@@ -3504,6 +3518,25 @@ unsafe extern "system" fn host_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             }
             0
         }
+        WM_UPDATE_FOUND => {
+            if let Some((v, _)) = update::FOUND.lock().ok().and_then(|f| f.clone()) {
+                crash::crumb(format!("update available: {v}"));
+            }
+            0
+        }
+        WM_UPDATE_READY => {
+            // The new version is downloaded and waiting: quit the normal way
+            // (docked apps back on screen); it starts as soon as we're gone.
+            crash::crumb("updating: quitting so the new version can start".to_string());
+            DestroyWindow(app().host);
+            0
+        }
+        WM_UPDATE_FAILED => {
+            let t = wide("Couldn't download the AppTabs update. Check your connection and try again from the tray menu.");
+            let c = wide("AppTabs");
+            MessageBoxW(null_mut(), t.as_ptr(), c.as_ptr(), MB_OK | MB_ICONWARNING);
+            0
+        }
         WM_ENDED => {
             let pid = wp as u32;
             for i in 0..app().docks.len() {
@@ -3561,6 +3594,14 @@ unsafe extern "system" fn host_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 T_POLL => poll_mouse(),
                 T_PUSH => edge_push_fire(),
                 T_HL => hl_tick(),
+                T_UPDATE_FIRST | T_UPDATE_DAILY => {
+                    if wp == T_UPDATE_FIRST {
+                        KillTimer(h, T_UPDATE_FIRST);
+                    }
+                    if app().set.check_updates {
+                        update::check(h as isize, WM_UPDATE_FOUND);
+                    }
+                }
                 T_RESCUE => {
                     hang_check();
                     glass_text_check();
@@ -4040,6 +4081,8 @@ fn main() {
         // Anything left off screen last time (a crash, a forced quit).
         rescue(false);
         SetTimer(host, T_RESCUE, 2000, None);
+        SetTimer(host, T_UPDATE_FIRST, 60_000, None);
+        SetTimer(host, T_UPDATE_DAILY, 24 * 60 * 60 * 1000, None);
         apply_settings();
         tray(true);
 

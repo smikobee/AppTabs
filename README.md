@@ -28,7 +28,7 @@ Keep your apps one hover away. AppTabs docks real app windows, like Discord, Spo
 
 ## Get it
 
-Download `apptabs.exe` from the [latest release](../../releases/latest) and run it. It lives in your system tray: right-click it to dock an app or open Settings. Made for Windows 11.
+Download `apptabs.exe` from the [latest release](../../releases/latest) and run it. It lives in your system tray: right-click it to dock an app or open Settings. Made for Windows 11. It checks for new versions once a day and offers them in the tray menu: one click updates it.
 
 ## Build it yourself
 

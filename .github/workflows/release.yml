@@ -1,0 +1,42 @@
+# Builds apptabs.exe on GitHub's own Windows machines and publishes it as a
+# release whenever the version in Cargo.toml goes up. AppTabs' in-app
+# updater and the README's download link both use these releases.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [Cargo.toml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the version
+        id: v
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
+          gh release view "v$v" *> $null
+          if ($LASTEXITCODE -eq 0) { "new=false" >> $env:GITHUB_OUTPUT } else { "new=true" >> $env:GITHUB_OUTPUT }
+          exit 0
+
+      - name: Build
+        if: steps.v.outputs.new == 'true'
+        run: cargo build --release
+
+      - name: Publish the release
+        if: steps.v.outputs.new == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v${{ steps.v.outputs.version }}" target/release/apptabs.exe --title "AppTabs ${{ steps.v.outputs.version }}" --generate-notes

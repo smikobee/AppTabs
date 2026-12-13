@@ -1,6 +1,6 @@
 [package]
 name = "apptabs"
-version = "0.40.0"
+version = "0.41.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Dock real app windows in tabs that slide out from the edge of your screen"

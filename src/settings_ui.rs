@@ -142,6 +142,13 @@ fn weight_opts() -> Vec<String> {
 fn fields() -> Vec<Field> {
     let v = vec![
         f(P_GENERAL, "Startup", "Start AppTabs with Windows", "", Kind::Startup),
+        f(
+            P_GENERAL,
+            "Startup",
+            "Check for updates",
+            "Once a day, look for a newer AppTabs on GitHub. When there is one, the tray menu offers to update.",
+            Kind::Toggle { get: |s| s.check_updates, set: |s, v| s.check_updates = v },
+        ),
         f(P_GENERAL, "Keyboard", "Open the last used app", "Press it anywhere to slide your most recent app in or out.", Kind::Keys),
         f(
             P_GENERAL,

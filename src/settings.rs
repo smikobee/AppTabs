@@ -259,6 +259,8 @@ pub struct Settings {
     pub away_hide_secs: i32,
     /// Faded tabs: the mouse brings back only the tab under it (else all).
     pub spotlight: bool,
+    /// Look for a newer AppTabs on GitHub once a day.
+    pub check_updates: bool,
     pub float_gap: i32,
     pub plus_tab: bool,
     /// Notification badges: on, Count (or Dot), pulse, wake faded tabs, and
@@ -328,6 +330,7 @@ impl Default for Settings {
             highlight: true,
             away_hide_secs: 0,
             spotlight: true,
+            check_updates: true,
             float_gap: 8,
             plus_tab: true,
             notify: true,
@@ -465,6 +468,7 @@ pub fn parse(text: &str) -> Settings {
             }
             "highlight_open_tab" => s.highlight = yes(v),
             "hide_after_away" => s.away_hide_secs = int(0, 0, 60),
+            "check_for_updates" => s.check_updates = yes(v),
             "faded_wake" => s.spotlight = !v.trim().eq_ignore_ascii_case("all"),
             "glass_colour" => s.glass_tint = !v.trim().eq_ignore_ascii_case("clear"),
             "float_gap" => s.float_gap = int(8, 0, 40),
@@ -574,6 +578,7 @@ glass_colour = {}            # glass tabs: tinted (each tab's colour) | clear\n\
 glass_text = {}              # glass tabs' names: auto (dark on light backgrounds) | light | dark\n\
 highlight_open_tab = {}      # the open app's tab stands out further (when tabs stay on the edge)\n\
 hide_after_away = {}         # seconds: hide any open app once the mouse has been away that long (0 = off)\n\
+check_for_updates = {}       # once a day, look for a newer AppTabs on GitHub (offered in the tray menu)\n\
 faded_wake = {}              # faded tabs: the mouse brings back just the tab under it (tab) or all of them (all)\n\
 float_gap = {}               # floating: distance from the screen edge (px)\n\
 plus_tab = {}               # a + tab that fades in where it lives, to dock an open app\n\
@@ -633,6 +638,7 @@ faint_opacity = {}           # faint tabs' opacity, 10-80 %\n",
         ["auto", "light", "dark"][s.glass_text.min(2) as usize],
         if s.highlight { "on" } else { "off" },
         s.away_hide_secs,
+        if s.check_updates { "on" } else { "off" },
         if s.spotlight { "tab" } else { "all" },
         s.float_gap,
         s.plus_tab,
