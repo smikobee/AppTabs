@@ -2,7 +2,9 @@
 
 Keep your apps one hover away. AppTabs docks real app windows, like Discord, Spotify or a chat app, into tabs on the edge of your screen. Point at a tab and the app slides in; move away and it's gone. The apps keep running as normal: AppTabs just moves them in and out of view.
 
-<p align="center"><img src="docs/demo.gif" alt="AppTabs: pointing at tabs on the left edge brings DaScore, Spotifast, Discord and Claude in and out" width="100%"></p>
+<p align="center"><img src="docs/demo.webp" alt="AppTabs: pointing at tabs on the left edge brings DaScore, Spotifast, Discord, Claude and a terminal in and out" width="100%"></p>
+
+<p align="center"><a href="docs/AppTabs-demo.mp4">Watch the full-quality video</a></p>
 
 ## Best for
 
