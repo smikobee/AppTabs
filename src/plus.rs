@@ -15,8 +15,9 @@ use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use crate::render::{Canvas, Dib};
-use crate::settings::Edge;
+use crate::pill::{self, Colors, Pill};
+use crate::render::{Canvas, Dib, Image, Mask};
+use crate::settings::{ColourBy, Edge};
 use crate::util::wide;
 use crate::{app, target};
 
@@ -28,8 +29,17 @@ const ACC_SOFT: u32 = 0xEFEBFF;
 const INK: u32 = 0x18181B;
 const SUB: u32 = 0x71717A;
 
-/// Where the + tab lives: floating a little off the screen edge, one tab
-/// gap past the last tab (or before the first).
+/// The + tab's own pill, in the current theme: same thickness as the real
+/// tabs (`tab_width`), same roundness and attached/floating look; its
+/// length along the edge is the one thing you set for it (`plus_h`).
+unsafe fn pill_shape() -> Pill {
+    let a = app();
+    crate::styled(Pill::new(a.k, 0.0, a.set.roundness, a.set.tab_width, a.set.plus_h))
+}
+
+/// Where the + tab lives: right where a tab would sit, one tab gap past the
+/// last tab (or before the first) — same depth off the edge as the real
+/// tabs (flush when attached, lifted with their shadow when floating).
 pub unsafe fn rect() -> Option<RECT> {
     let a = app();
     if !a.set.plus_tab || a.drag.is_some() {
@@ -39,11 +49,10 @@ pub unsafe fn rect() -> Option<RECT> {
         return None; // hidden (over a fullscreen app)
     }
     let w = a.work;
-    // As wide as the tabs, so it lines up with them.
-    let thick = a.px(a.set.tab_width).max(8);
-    let long = a.px(a.set.plus_h).max(8);
+    let f = pill_shape();
+    let depth = f.closed_depth().ceil() as i32 + 1;
+    let long = f.tab_len().round().max(1.0) as i32;
     let gap = a.px(a.set.pill_gap);
-    let off = a.px(6);
     let vertical = matches!(a.set.edge, Edge::Left | Edge::Right);
     let (a0, a1) = if a.docks.is_empty() {
         let mid = if vertical { (w.top + w.bottom) / 2 } else { (w.left + w.right) / 2 };
@@ -57,12 +66,7 @@ pub unsafe fn rect() -> Option<RECT> {
     // Kept on the screen if the tabs sit right at its end.
     let s0 = s0.clamp(lo, (hi - long).max(lo));
     let s1 = s0 + long;
-    Some(match a.set.edge {
-        Edge::Left => RECT { left: w.left + off, top: s0, right: w.left + off + thick, bottom: s1 },
-        Edge::Right => RECT { left: w.right - off - thick, top: s0, right: w.right - off, bottom: s1 },
-        Edge::Top => RECT { left: s0, top: w.top + off, right: s1, bottom: w.top + off + thick },
-        Edge::Bottom => RECT { left: s0, top: w.bottom - off - thick, right: s1, bottom: w.bottom - off },
-    })
+    Some(a.edge_box(depth, s0, s1))
 }
 
 /// From the mouse poll: fade in while the mouse is on the + tab's spot (or
@@ -129,7 +133,22 @@ unsafe fn click_through(on: bool) {
     }
 }
 
-/// Draw the + tab: a rounded, softly see-through button with a plus.
+/// A small plus-sign glyph, square, centred in its own image (so it can be
+/// dropped onto any tab shape like a label).
+fn plus_glyph(len: i32, bar: f32, col: u32) -> Image {
+    let len = len.max(2);
+    let (fw, fh) = (len as f32, len as f32);
+    let mut data = vec![0u32; (len * len) as usize];
+    {
+        let mut c = Canvas::new(&mut data, len, len);
+        c.fill_rrect(0.0, fh / 2.0 - bar / 2.0, fw, bar, bar / 2.0, col, 1.0);
+        c.fill_rrect(fw / 2.0 - bar / 2.0, 0.0, bar, fh, bar / 2.0, col, 1.0);
+    }
+    Image { w: len, h: len, data }
+}
+
+/// Draw the + tab: the same pill as the real tabs (attached, floating, or
+/// glass, at the chosen roundness and thickness), with a plus in the middle.
 unsafe fn paint() {
     let a = app();
     let r = a.plus_at;
@@ -138,25 +157,40 @@ unsafe fn paint() {
         return;
     }
     let k = a.k;
+    let edge = a.set.edge;
+    let f = pill_shape();
+    let menu = !a.plus_menu.is_null();
+    // Lit up in the accent colour while its menu is open; otherwise the
+    // same colour as a custom-coloured tab, or plain white.
+    let fill = if menu {
+        ACC
+    } else if a.set.colour_by == ColourBy::Custom {
+        a.set.colour_custom
+    } else {
+        0xFFFFFF
+    };
+    let col = Colors::from_fill(fill);
+    let glass = a.set.glass && a.set.floating && !menu;
+    let len = (f.dd.min(f.tab_len()) * 0.46).round() as i32;
+    let bar = (1.8 * k).max(2.0).round();
+    let ink = if menu { 0xFFFFFFu32 } else { col.text };
+    let cross = plus_glyph(len, bar, ink);
+    let label = if glass {
+        let dark = matches!(a.set.glass_text, 2);
+        pill::make_glass_label(&cross, &Mask::default(), 0, dark)
+    } else {
+        cross
+    };
     let mut dib = Dib::new(w, h);
     {
         let (dw, dh) = (dib.w, dib.h);
         let mut c = Canvas::new(dib.pixels(), dw, dh);
-        let (fw, fh) = (w as f32, h as f32);
-        let rad = (fw.min(fh) / 2.0) * (a.set.roundness.clamp(0, 100) as f32 / 100.0).max(0.25);
-        let menu = !a.plus_menu.is_null();
-        if menu {
-            c.fill_rrect(0.0, 0.0, fw, fh, rad, ACC, 1.0);
-            let i = 2.0 * k;
-            c.fill_rrect(i, i, fw - 2.0 * i, fh - 2.0 * i, (rad - i).max(1.0), 0xFFFFFF, 1.0);
+        if glass {
+            let tint = a.set.glass_tint.then_some(fill);
+            pill::paint_glass(&mut c, &f, w, h, edge, f.tab_len(), tint, &label);
         } else {
-            c.fill_rrect(0.0, 0.0, fw, fh, rad, 0xFFFFFF, 0.92);
+            pill::paint_closed(&mut c, &f, w, h, edge, f.tab_len(), &col, &label);
         }
-        let len = (fw.min(fh) * 0.46).round();
-        let bar = (1.8 * k).max(2.0).round();
-        let (cx, cy) = (fw / 2.0, fh / 2.0);
-        c.fill_rrect(cx - len / 2.0, cy - bar / 2.0, len, bar, bar / 2.0, 0x2B2B33, 1.0);
-        c.fill_rrect(cx - bar / 2.0, cy - len / 2.0, bar, len, bar / 2.0, 0x2B2B33, 1.0);
     }
     let alpha = (a.plus_alpha * 255.0).round().clamp(0.0, 255.0) as u8;
     crate::render::present_layered(a.plus_wnd, &dib, r.left, r.top, w, h, 0, 0, alpha);
