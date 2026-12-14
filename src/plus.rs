@@ -180,8 +180,18 @@ unsafe fn paint() {
     let ink = if menu { 0xFFFFFFu32 } else { col.text };
     let cross = plus_glyph(len, bar, ink);
     let label = if glass {
-        let dark = matches!(a.set.glass_text, 2);
-        pill::make_glass_label(&cross, &Mask::default(), 0, dark)
+        // Coloured exactly like the tab names: drawn as name text, light or
+        // dark the same way (Auto follows the tab beside it).
+        let dark = match a.set.glass_text {
+            1 => false,
+            2 => true,
+            _ => {
+                let near = if a.set.plus_after { a.docks.iter().max_by_key(|d| d.tab_span.1) } else { a.docks.iter().min_by_key(|d| d.tab_span.0) };
+                near.is_some_and(|d| d.dark_text)
+            }
+        };
+        let mask = Mask { w: cross.w, h: cross.h, data: cross.data.iter().map(|p| (p >> 24) as u8).collect() };
+        pill::make_glass_label(&Image::default(), &mask, 0, dark)
     } else {
         cross
     };
