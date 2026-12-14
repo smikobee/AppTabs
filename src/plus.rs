@@ -32,9 +32,12 @@ const SUB: u32 = 0x71717A;
 /// The + tab's own pill, in the current theme: same thickness as the real
 /// tabs (`tab_width`), same roundness and attached/floating look; its
 /// length along the edge is the one thing you set for it (`plus_h`).
-unsafe fn pill_shape() -> Pill {
+unsafe fn pill_shape() -> (Pill, i32) {
     let a = app();
-    crate::styled(Pill::new(a.k, 0.0, a.set.roundness, a.set.tab_width, a.set.plus_h))
+    let f = crate::styled(Pill::new(a.k, 0.0, a.set.roundness, a.set.tab_width, a.set.plus_h));
+    // Room at both ends for a floating pill's soft shadow (none when attached).
+    let m = f.shade.ceil() as i32;
+    (f.at(m as f32), m)
 }
 
 /// Where the + tab lives: right where a tab would sit, one tab gap past the
@@ -49,7 +52,7 @@ pub unsafe fn rect() -> Option<RECT> {
         return None; // hidden (over a fullscreen app)
     }
     let w = a.work;
-    let f = pill_shape();
+    let (f, m) = pill_shape();
     let depth = f.closed_depth().ceil() as i32 + 1;
     let long = f.tab_len().round().max(1.0) as i32;
     let gap = a.px(a.set.pill_gap);
@@ -66,7 +69,7 @@ pub unsafe fn rect() -> Option<RECT> {
     // Kept on the screen if the tabs sit right at its end.
     let s0 = s0.clamp(lo, (hi - long).max(lo));
     let s1 = s0 + long;
-    Some(a.edge_box(depth, s0, s1))
+    Some(a.edge_box(depth, s0 - m, s1 + m))
 }
 
 /// From the mouse poll: fade in while the mouse is on the + tab's spot (or
@@ -158,7 +161,8 @@ unsafe fn paint() {
     }
     let k = a.k;
     let edge = a.set.edge;
-    let f = pill_shape();
+    let (f, _) = pill_shape();
+    let len_box = if edge.is_side() { h } else { w } as f32;
     let menu = !a.plus_menu.is_null();
     // Lit up in the accent colour while its menu is open; otherwise the
     // same colour as a custom-coloured tab, or plain white.
@@ -187,9 +191,9 @@ unsafe fn paint() {
         let mut c = Canvas::new(dib.pixels(), dw, dh);
         if glass {
             let tint = a.set.glass_tint.then_some(fill);
-            pill::paint_glass(&mut c, &f, w, h, edge, f.tab_len(), tint, &label);
+            pill::paint_glass(&mut c, &f, w, h, edge, len_box, tint, &label);
         } else {
-            pill::paint_closed(&mut c, &f, w, h, edge, f.tab_len(), &col, &label);
+            pill::paint_closed(&mut c, &f, w, h, edge, len_box, &col, &label);
         }
     }
     let alpha = (a.plus_alpha * 255.0).round().clamp(0.0, 255.0) as u8;
