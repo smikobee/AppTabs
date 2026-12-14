@@ -465,12 +465,29 @@ pub fn rotate(m: &Image, clockwise: bool) -> Image {
     Image { w, h, data }
 }
 
-/// The label as it sits on a tab against `edge`.
-pub fn label_for_edge(label: &Image, edge: Edge) -> Image {
-    match edge {
+/// Flip an image left-to-right (a mirror image).
+pub fn flip_x(m: &Image) -> Image {
+    let mut data = vec![0u32; (m.w * m.h) as usize];
+    for y in 0..m.h {
+        for x in 0..m.w {
+            data[(y * m.w + (m.w - 1 - x)) as usize] = m.data[(y * m.w + x) as usize];
+        }
+    }
+    Image { w: m.w, h: m.h, data: data }
+}
+
+/// The label as it sits on a tab against `edge`. On the side edges, `mirror`
+/// flips the (now vertical) text left-to-right.
+pub fn label_for_edge(label: &Image, edge: Edge, mirror: bool) -> Image {
+    let rotated = match edge {
         Edge::Right => rotate(label, false),
         Edge::Left => rotate(label, true),
-        _ => label.clone(),
+        _ => return label.clone(),
+    };
+    if mirror {
+        flip_x(&rotated)
+    } else {
+        rotated
     }
 }
 
@@ -863,7 +880,7 @@ mod tests {
                     y += f.tab_len() + 12.0;
                     let cd = (f.closed_depth() + 1.0) as i32;
                     let mut sub = vec![0u32; (cd * len as i32) as usize];
-                    let lab = label_for_edge(lab, Edge::Right);
+                    let lab = label_for_edge(lab, Edge::Right, false);
                     paint_closed(&mut Canvas::new(&mut sub, cd, len as i32), &f, cd, len as i32, Edge::Right, len, &Colors::from_fill(*fill), &lab);
                     c.blit_raw(&sub, cd, len as i32, w - cd - n as i32 * 50, 20, 1.0);
                 }
@@ -872,7 +889,7 @@ mod tests {
             let (depth, olen) = (300.0, 440.0);
             let ow = (depth + f.dd + 1.0) as i32;
             let mut sub = vec![0u32; (ow * olen as i32) as usize];
-            paint_open(&mut Canvas::new(&mut sub, ow, olen as i32), &f, ow, olen as i32, Edge::Right, depth, olen, &Colors::from_fill(0x1E1F22), &label_for_edge(&icon, Edge::Right));
+            paint_open(&mut Canvas::new(&mut sub, ow, olen as i32), &f, ow, olen as i32, Edge::Right, depth, olen, &Colors::from_fill(0x1E1F22), &label_for_edge(&icon, Edge::Right, false));
             c.blit_raw(&sub, ow, olen as i32, 20, 40, 1.0);
         }
         ppm(&px, w, h, "/tmp/apptabs_pills.ppm");

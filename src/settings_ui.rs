@@ -270,6 +270,16 @@ fn fields() -> Vec<Field> {
         ),
         Field { when: Some(|s| s.colour_by == ColourBy::Custom), ..f(P_TABS, "Colour", "", "", Kind::Picker) },
         f(P_TABS, "Names", "Show app names", "", Kind::Toggle { get: |s| s.pill_names, set: |s, v| s.pill_names = v }),
+        Field {
+            when: Some(|s| s.pill_names && matches!(s.edge, Edge::Left | Edge::Right)),
+            ..f(
+                P_TABS,
+                "Names",
+                "Mirror name",
+                "Names run top-to-bottom on the side edges; this flips them left-to-right.",
+                Kind::Toggle { get: |s| s.mirror_label, set: |s, v| s.mirror_label = v },
+            )
+        },
         Field { when: Some(|s| s.pill_names), ..f(P_TABS, "Names", "Font", "", Kind::Font) },
         Field {
             when: Some(|s| s.pill_names),

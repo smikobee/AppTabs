@@ -761,6 +761,7 @@ fn closed_pixels(i: usize) -> &'static [u32] {
     let edge = a.set.edge;
     let cd = a.closed_depth();
     let (glass, tint) = (a.set.glass && a.set.floating, a.set.glass_tint);
+    let mirror = a.set.mirror_label;
     let d = &mut a.docks[i];
     let key = hash(&[
         edge as u64,
@@ -775,11 +776,12 @@ fn closed_pixels(i: usize) -> &'static [u32] {
         d.label.data.iter().fold(0u64, |h, &p| h.wrapping_mul(31).wrapping_add(p as u64)),
         glass as u64,
         tint as u64,
+        mirror as u64,
     ]);
     if d.closed.as_ref().map(|c| c.0) != Some(key) {
         let (w, h) = pill::box_size(edge, cd, d.len);
         let mut px = vec![0u32; (w * h) as usize];
-        let lab = pill::label_for_edge(&d.label, edge);
+        let lab = pill::label_for_edge(&d.label, edge, mirror);
         let c = &mut render::Canvas::new(&mut px, w, h);
         if glass {
             pill::paint_glass(c, &d.f, w, h, edge, d.len as f32, tint.then_some(d.colors.fill), &lab);
@@ -1114,7 +1116,7 @@ pub fn preview_tabs(w: i32, h: i32) -> Vec<u32> {
     let mut c = render::Canvas::new(&mut px, w, h);
     for (i, f) in placed {
         let d = &a.docks[i];
-        let lab = pill::label_for_edge(&d.label, Edge::Right);
+        let lab = pill::label_for_edge(&d.label, Edge::Right, false);
         let mut sub = vec![0u32; (cd * h) as usize];
         pill::paint_closed(&mut render::Canvas::new(&mut sub, cd, h), &f, cd, h, Edge::Right, h as f32, &d.colors, &lab);
         c.blit_raw(&sub, cd, h, w - cd, 0, 1.0);
@@ -1228,6 +1230,7 @@ fn draw_open_pics(i: usize) {
     if a.fade() {
         return draw_fade_pics(i);
     }
+    let mirror = a.set.mirror_label;
     let d = &mut a.docks[i];
     let bd = d.depth + d.f.closed_depth().ceil() as i32 + 1;
     let (w, h) = pill::box_size(edge, bd, d.len);
@@ -1243,11 +1246,12 @@ fn draw_open_pics(i: usize) {
         d.label.w as u64,
         d.label.h as u64,
         d.label.data.iter().fold(0u64, |h, &p| h.wrapping_mul(31).wrapping_add(p as u64)),
+        mirror as u64,
     ]);
     if d.open_pics.as_ref().map(|c| c.0) == Some(key) {
         return;
     }
-    let lab = pill::label_for_edge(&d.label, edge);
+    let lab = pill::label_for_edge(&d.label, edge, mirror);
     let mut px = vec![0u32; (w * h) as usize];
     pill::paint_open(&mut render::Canvas::new(&mut px, w, h), &d.f, w, h, edge, d.depth as f32, d.len as f32, &d.colors, &lab);
     d.open_pics = Some((key, px));
