@@ -43,6 +43,18 @@ impl Dib {
         }
     }
 
+    /// A blank w×h picture kept in `slot`: the same one again (just cleared)
+    /// while the size stays the same, so repaints don't make a new bitmap
+    /// each time.
+    pub fn reuse(slot: &mut Option<Dib>, w: i32, h: i32) -> &mut Dib {
+        let (w, h) = (w.max(1), h.max(1));
+        match slot {
+            Some(d) if d.w == w && d.h == h => d.pixels().fill(0),
+            _ => *slot = Some(Dib::new(w, h)),
+        }
+        slot.as_mut().unwrap()
+    }
+
     pub fn pixels_ref(&self) -> &[u32] {
         if self.bits.is_null() {
             return &[];

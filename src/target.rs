@@ -361,7 +361,7 @@ pub unsafe fn sample_by_print(h: HWND) -> Option<u32> {
 }
 
 
-/// The shell's ITaskbarList (made once, on the main thread, which has COM).
+/// The shell's ITaskbarList (made once, on the worker thread, which uses it).
 static TASKBAR: std::sync::atomic::AtomicPtr<core::ffi::c_void> = std::sync::atomic::AtomicPtr::new(null_mut());
 
 /// ITaskbarList's methods, in order (IUnknown's three, then its own).
@@ -398,33 +398,49 @@ unsafe fn taskbar() -> *mut core::ffi::c_void {
 
 /// Show or hide another app's window button on the taskbar (Alt+Tab is
 /// unaffected). Windows may add it back later; callers repeat as needed.
+/// Done on the worker: Explorer can be slow to answer.
 pub unsafe fn taskbar_button(h: HWND, show: bool) {
-    let p = taskbar();
-    if p.is_null() || IsWindow(h) == 0 {
-        return;
-    }
-    let vt = *(p as *const *const TaskbarVtbl);
-    if show {
-        // (Never give a window hidden in the tray a button of its own.)
-        if IsWindowVisible(h) != 0 {
-            ((*vt).add_tab)(p, h);
+    let hv = h as isize;
+    crate::worker::run(hv, move || unsafe {
+        let h = hv as HWND;
+        let p = taskbar();
+        if p.is_null() || IsWindow(h) == 0 {
+            return;
         }
-    } else {
-        ((*vt).delete_tab)(p, h);
-    }
+        let vt = *(p as *const *const TaskbarVtbl);
+        if show {
+            // (Never give a window hidden in the tray a button of its own.)
+            if IsWindowVisible(h) != 0 {
+                ((*vt).add_tab)(p, h);
+            }
+        } else {
+            ((*vt).delete_tab)(p, h);
+        }
+    });
 }
 
 /// Mark another app's window as a "tool window" (left out of Alt+Tab and
 /// the taskbar), or put its own style back. Windows only notices while the
 /// window is hidden, so it's hidden for an instant (it waits off screen, so
 /// nothing shows). Returns the style before, to restore later.
+/// The change is made on the worker: it waits on the app to answer.
 pub unsafe fn set_tool_window(h: HWND, style: Option<u32>) -> u32 {
+    // (Reading a style never waits on the app.)
     let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
-    let want = match style {
-        Some(orig) => (ex & !(WS_EX_TOOLWINDOW | WS_EX_APPWINDOW)) | (orig & (WS_EX_TOOLWINDOW | WS_EX_APPWINDOW)),
-        None => (ex | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW,
-    };
-    if want != ex && IsWindow(h) != 0 {
+    let hv = h as isize;
+    crate::worker::run(hv, move || unsafe {
+        let h = hv as HWND;
+        if IsWindow(h) == 0 {
+            return;
+        }
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        let want = match style {
+            Some(orig) => (ex & !(WS_EX_TOOLWINDOW | WS_EX_APPWINDOW)) | (orig & (WS_EX_TOOLWINDOW | WS_EX_APPWINDOW)),
+            None => (ex | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW,
+        };
+        if want == ex {
+            return;
+        }
         let shown = IsWindowVisible(h) != 0;
         if shown {
             ShowWindow(h, SW_HIDE);
@@ -434,7 +450,7 @@ pub unsafe fn set_tool_window(h: HWND, style: Option<u32>) -> u32 {
         if shown {
             ShowWindow(h, SW_SHOWNA);
         }
-    }
+    });
     ex
 }
 

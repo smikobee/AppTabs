@@ -87,10 +87,10 @@ pub(crate) unsafe fn bring_back(h: HWND, home: Option<(i32, i32, i32, i32)>) {
     target::place(h, HWND_NOTOPMOST, r.left, r.top, w2, h2, 0);
 }
 
-/// Is any of this window on a display?
-pub(crate) unsafe fn on_any_display(h: HWND) -> bool {
+/// Is any of this window on one of these displays?
+unsafe fn on_displays(h: HWND, mons: &[(RECT, RECT, bool, HMONITOR)]) -> bool {
     let v = target::visible_rect(h);
-    monitors().iter().any(|(m, _, _, _)| {
+    mons.iter().any(|(m, _, _, _)| {
         let mut out: RECT = zeroed();
         IntersectRect(&mut out, m, &v) != 0 && (out.right - out.left) >= 40 && (out.bottom - out.top) >= 40
     })
@@ -115,10 +115,11 @@ pub(crate) unsafe fn rescue(any_program: bool) -> usize {
         }
     }
     let progs: Vec<String> = app().docks.iter().map(|d| d.e.exe.clone()).collect();
+    let mons = monitors();
     let mut w = GetTopWindow(null_mut());
     while !w.is_null() {
         let next = GetWindow(w, GW_HWNDNEXT);
-        if !held.contains(&w) && !is_ours(w) && IsIconic(w) == 0 && target::is_app_window(w) && !on_any_display(w) {
+        if !held.contains(&w) && !is_ours(w) && IsIconic(w) == 0 && target::is_app_window(w) && !on_displays(w, &mons) {
             let ours = any_program || {
                 let exe = target::exe_of(w);
                 progs.iter().any(|p| target::same_path(p, &exe))

@@ -35,6 +35,7 @@ mod zorder;
 mod fonts;
 mod glass;
 mod update;
+mod worker;
 #[allow(dead_code)] // shared with SideDock; not every helper is used here
 mod icons;
 #[allow(dead_code)]
@@ -124,6 +125,10 @@ const WM_UPDATE_READY: u32 = WM_APP + 21;
 const WM_UPDATE_FAILED: u32 = WM_APP + 22;
 /// A double-tap of the close key (from the keyboard hook).
 const WM_DOUBLE_TAP: u32 = WM_APP + 5;
+/// The worker read a docked window's colour: wParam the window, lParam the colour.
+const WM_COLOR_READ: u32 = WM_APP + 23;
+/// The worker looked at the screen beside the glass tabs (see glass_text_check).
+const WM_GLASS_READ: u32 = WM_APP + 24;
 
 const HOTKEY_ID: i32 = 1;
 /// Group shortcuts: ids GROUP_HOTKEY_ID + group index.
@@ -816,7 +821,10 @@ unsafe fn paint_edge() {
     let hl = if a.set.highlight && a.fade() { a.px(8) } else { 0 };
     let r = a.edge_box(cd + extra + hl, a0, a1);
     let (w, h) = rect_wh(&r);
-    let mut dib = Dib::new(w, h);
+    // (One picture, kept: repaints during animations just clear it.)
+    static mut EDGE_DIB: Option<Dib> = None;
+    #[allow(static_mut_refs)]
+    let dib = Dib::reuse(&mut EDGE_DIB, w, h);
     let mut order: Vec<usize> = (0..a.docks.len()).filter(|&i| Some(i) != a.open || a.fade()).collect();
     order.sort_by_key(|&i| a.docks[i].z);
     let (ox, oy) = match edge {
@@ -1457,15 +1465,23 @@ unsafe fn park(i: usize) {
     let (ww, wh) = (iw + il + ir, ih + it + ib);
     let (x, y) = park_point(ww, wh);
     if IsIconic(h) != 0 || IsZoomed(h) != 0 {
-        // Restore it straight to the waiting spot, without showing it on screen.
-        let mut wp: WINDOWPLACEMENT = zeroed();
-        wp.length = size_of::<WINDOWPLACEMENT>() as u32;
-        GetWindowPlacement(h, &mut wp);
-        let (w, hh) = rect_wh(&wp.rcNormalPosition);
-        wp.rcNormalPosition = RECT { left: x, top: y, right: x + w, bottom: y + hh };
-        wp.showCmd = SW_SHOWNOACTIVATE as u32;
-        wp.flags = 0;
-        SetWindowPlacement(h, &wp);
+        // Restore it straight to the waiting spot, without showing it on
+        // screen, then into the back at its size. On the worker, in that
+        // order: restoring waits on the app.
+        let hv = h as isize;
+        worker::run(hv, move || unsafe {
+            let h = hv as HWND;
+            let mut wp: WINDOWPLACEMENT = zeroed();
+            wp.length = size_of::<WINDOWPLACEMENT>() as u32;
+            GetWindowPlacement(h, &mut wp);
+            let (w, hh) = rect_wh(&wp.rcNormalPosition);
+            wp.rcNormalPosition = RECT { left: x, top: y, right: x + w, bottom: y + hh };
+            wp.showCmd = SW_SHOWNOACTIVATE as u32;
+            wp.flags = 0;
+            SetWindowPlacement(h, &wp);
+            target::place(h, HWND_BOTTOM, x, y, ww, wh, 0);
+        });
+        return;
     }
     // Already waiting there at that size: just make sure it's at the back
     // (no need to wait on the app, which makes opening start sooner).
@@ -1500,6 +1516,9 @@ fn restore_all() {
             send_home(d);
         }
     }
+    // Taskbar buttons and styles are put back on the worker: let it finish
+    // (unless an app has stopped answering) before AppTabs goes.
+    worker::drain(2500);
 }
 
 /// Use this window for dock `i` from now on.
@@ -1548,9 +1567,7 @@ unsafe fn adopt(i: usize, h: HWND) {
     let a = app();
     let d = &mut a.docks[i];
     if d.e.color.is_none() {
-        if let Some(c) = target::sample_by_print(h) {
-            set_color(i, c);
-        }
+        read_color_later(h);
     }
     // Running now: back to its own colour.
     recolor(i);
@@ -1568,6 +1585,18 @@ unsafe fn find_and_adopt(i: usize) -> bool {
         }
         None => false,
     }
+}
+
+/// Read a window's colour on the worker (it has to ask the app to draw
+/// itself, which a busy app can take seconds to do); the tab takes it when
+/// it arrives (WM_COLOR_READ).
+unsafe fn read_color_later(h: HWND) {
+    let (hv, host) = (h as isize, app().host as isize);
+    worker::run(hv, move || unsafe {
+        if let Some(c) = target::sample_by_print(hv as HWND) {
+            PostMessageW(host as HWND, WM_COLOR_READ, hv as usize, c as isize);
+        }
+    });
 }
 
 unsafe fn set_color(i: usize, c: u32) {
@@ -1672,7 +1701,7 @@ unsafe fn dock_window(h: HWND) {
         w: vw,
         h: vh,
         home: (wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top),
-        color: target::sample_by_print(h),
+        color: None,
         colour_by: None,
         custom: None,
         free: false,
@@ -1682,6 +1711,7 @@ unsafe fn dock_window(h: HWND) {
     let i = a.docks.len() - 1;
     a.docks[i].hwnd = h;
     a.docks[i].pid = target::pid_of(h);
+    read_color_later(h);
     save_docked();
     close_now(false);
     layout();
@@ -2179,7 +2209,7 @@ unsafe fn open(i: usize, mode: Mode) {
     // in the tray hide their window).
     park(i);
     if IsWindowVisible(h) == 0 {
-        ShowWindow(h, SW_SHOWNA);
+        ShowWindowAsync(h, SW_SHOWNA);
     }
     // The edge with this folder in front: the panel's first frame is exactly that.
     paint_edge();
@@ -2518,28 +2548,61 @@ unsafe fn glass_text_check() {
     let r = a.edge_rect;
     let a0 = a.docks.iter().map(|d| d.origin).min().unwrap_or(0);
     let gap = a.px(6);
-    let dc = GetDC(null_mut());
-    if dc.is_null() {
-        return;
-    }
-    let mut changed = false;
-    for d in a.docks.iter_mut() {
-        let mut lum = 0.0f32;
-        for t in [0.25f32, 0.5, 0.75] {
-            let along = d.origin - a0 + (d.len as f32 * t) as i32;
-            let (x, y) = match a.set.edge {
-                Edge::Left => (r.right + gap, r.top + along),
-                Edge::Right => (r.left - gap, r.top + along),
-                Edge::Top => (r.left + along, r.bottom + gap),
-                Edge::Bottom => (r.left + along, r.top - gap),
+    // Where to look, per tab; the looking (slow screen reads) is done on the
+    // worker, and the answer comes back as WM_GLASS_READ.
+    let spots: Vec<(isize, [(i32, i32); 3])> = a
+        .docks
+        .iter()
+        .map(|d| {
+            let at = |t: f32| {
+                let along = d.origin - a0 + (d.len as f32 * t) as i32;
+                match a.set.edge {
+                    Edge::Left => (r.right + gap, r.top + along),
+                    Edge::Right => (r.left - gap, r.top + along),
+                    Edge::Top => (r.left + along, r.bottom + gap),
+                    Edge::Bottom => (r.left + along, r.top - gap),
+                }
             };
-            let c = GetPixel(dc, x, y);
-            if c == u32::MAX {
-                continue; // (CLR_INVALID: off screen)
-            }
-            let (rr, gg, bb) = ((c & 255) as f32, ((c >> 8) & 255) as f32, ((c >> 16) & 255) as f32);
-            lum += (0.2126 * rr + 0.7152 * gg + 0.0722 * bb) / 255.0 / 3.0;
+            (d.hwnd as isize, [at(0.25), at(0.5), at(0.75)])
+        })
+        .collect();
+    let host = a.host as isize;
+    worker::run(0, move || unsafe {
+        let dc = GetDC(null_mut());
+        if dc.is_null() {
+            return;
         }
+        let mut out = Vec::with_capacity(spots.len());
+        for (key, pts) in spots {
+            let (mut lum, mut n) = (0.0f32, 0);
+            for (x, y) in pts {
+                let c = GetPixel(dc, x, y);
+                if c == u32::MAX {
+                    continue; // (CLR_INVALID: off screen)
+                }
+                let (rr, gg, bb) = ((c & 255) as f32, ((c >> 8) & 255) as f32, ((c >> 16) & 255) as f32);
+                lum += (0.2126 * rr + 0.7152 * gg + 0.0722 * bb) / 255.0;
+                n += 1;
+            }
+            if n > 0 {
+                out.push((key, lum / n as f32));
+            }
+        }
+        ReleaseDC(null_mut(), dc);
+        *GLASS_READ.lock().unwrap() = out;
+        PostMessageW(host as HWND, WM_GLASS_READ, 0, 0);
+    });
+}
+
+/// The worker's last look beside each glass tab: (window, brightness 0–1).
+static GLASS_READ: std::sync::Mutex<Vec<(isize, f32)>> = std::sync::Mutex::new(Vec::new());
+
+/// Light or dark names for glass tabs, from the worker's look.
+unsafe fn glass_text_apply() {
+    let read = std::mem::take(&mut *GLASS_READ.lock().unwrap());
+    let mut changed = false;
+    for d in app().docks.iter_mut() {
+        let Some(&(_, lum)) = read.iter().find(|(k, _)| *k == d.hwnd as isize) else { continue };
         // (A little hysteresis, so it doesn't flicker on in-between colours.)
         let dark = if d.dark_text { lum > 0.52 } else { lum > 0.62 };
         if dark != d.dark_text {
@@ -2547,8 +2610,8 @@ unsafe fn glass_text_check() {
             changed = true;
         }
     }
-    ReleaseDC(null_mut(), dc);
     if changed {
+        let a = app();
         let (k, tc) = (a.k, text_ctx());
         for d in app().docks.iter_mut() {
             make_label(d, &tc, k);
@@ -2835,12 +2898,9 @@ unsafe extern "system" fn on_event(_hook: HWINEVENTHOOK, event: u32, h: HWND, ob
                     // The app's minimize button while it's open: don't send it
                     // to the taskbar, just slide the tab closed. Put it back
                     // in place first so the slide shows the app, not a blank.
-                    let mut wp: WINDOWPLACEMENT = zeroed();
-                    wp.length = size_of::<WINDOWPLACEMENT>() as u32;
-                    GetWindowPlacement(h, &mut wp);
-                    wp.showCmd = SW_SHOWNOACTIVATE as u32;
-                    wp.flags = 0;
-                    SetWindowPlacement(h, &wp);
+                    // (Asked, not waited for: the app restores itself as soon
+                    // as it can, then moves; both go to it in this order.)
+                    ShowWindowAsync(h, SW_SHOWNOACTIVATE);
                     put_in_place(i);
                     close(true, true);
                     return;
@@ -3522,6 +3582,17 @@ unsafe extern "system" fn host_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             }
             0
         }
+        WM_GLASS_READ => {
+            glass_text_apply();
+            0
+        }
+        WM_COLOR_READ => {
+            let h = wp as HWND;
+            if let Some(i) = app().docks.iter().position(|d| d.hwnd == h && d.e.color.is_none()) {
+                set_color(i, lp as u32);
+            }
+            0
+        }
         WM_UPDATE_FOUND => {
             if let Some((v, _)) = update::FOUND.lock().ok().and_then(|f| f.clone()) {
                 crash::crumb(format!("update available: {v}"));
@@ -3626,7 +3697,11 @@ unsafe extern "system" fn host_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     edge_layer();
                     // Apps that are running but weren't picked up (missed
                     // when they started): take them in now.
-                    if app().open.is_none() && app().drag.is_none() {
+                    // (A full search of every window: every 10 s is plenty, as
+                    // apps starting up are normally caught the moment they show.)
+                    static TICK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                    let every_10s = TICK.fetch_add(1, Ordering::Relaxed) % 5 == 0;
+                    if every_10s && app().open.is_none() && app().drag.is_none() {
                         for i in 0..app().docks.len() {
                             if !app().docks[i].alive() && !app().docks[i].e.exe.is_empty() {
                                 find_and_adopt(i);
@@ -3933,6 +4008,7 @@ fn main() {
             return;
         }
         CoInitializeEx(null(), COINIT_APARTMENTTHREADED as _);
+        worker::start();
 
         // First run as AppTabs: bring over everything from AppDock.
         settings::move_old_dir();

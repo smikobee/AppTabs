@@ -118,7 +118,19 @@ pub unsafe fn fade_step() -> bool {
         a.plus_alpha = to;
         a.plus_fade = None;
     }
-    paint();
+    // The picture doesn't change while it fades: just its opacity (drawn
+    // in full only to first appear).
+    if IsWindowVisible(a.plus_wnd) == 0 {
+        paint();
+    } else {
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: (a.plus_alpha * 255.0).round().clamp(0.0, 255.0) as u8,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        UpdateLayeredWindow(a.plus_wnd, null_mut(), null(), null(), null_mut(), null(), 0, &blend, ULW_ALPHA);
+    }
     let a = app();
     if a.plus_fade.is_none() && a.plus_alpha <= 0.001 {
         ShowWindow(a.plus_wnd, SW_HIDE);
