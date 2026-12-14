@@ -275,9 +275,9 @@ fn fields() -> Vec<Field> {
             ..f(
                 P_TABS,
                 "Names",
-                "Mirror name",
-                "Names run top-to-bottom on the side edges; this flips them left-to-right.",
-                Kind::Toggle { get: |s| s.mirror_label, set: |s, v| s.mirror_label = v },
+                "Flip name",
+                "Names run top-to-bottom on the side edges; this turns them 180°, top at the outer edge.",
+                Kind::Toggle { get: |s| s.flip_label, set: |s, v| s.flip_label = v },
             )
         },
         Field { when: Some(|s| s.pill_names), ..f(P_TABS, "Names", "Font", "", Kind::Font) },

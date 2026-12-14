@@ -465,29 +465,14 @@ pub fn rotate(m: &Image, clockwise: bool) -> Image {
     Image { w, h, data }
 }
 
-/// Flip an image left-to-right (a mirror image).
-pub fn flip_x(m: &Image) -> Image {
-    let mut data = vec![0u32; (m.w * m.h) as usize];
-    for y in 0..m.h {
-        for x in 0..m.w {
-            data[(y * m.w + (m.w - 1 - x)) as usize] = m.data[(y * m.w + x) as usize];
-        }
-    }
-    Image { w: m.w, h: m.h, data: data }
-}
-
-/// The label as it sits on a tab against `edge`. On the side edges, `mirror`
-/// flips the (now vertical) text left-to-right.
-pub fn label_for_edge(label: &Image, edge: Edge, mirror: bool) -> Image {
-    let rotated = match edge {
-        Edge::Right => rotate(label, false),
-        Edge::Left => rotate(label, true),
-        _ => return label.clone(),
-    };
-    if mirror {
-        flip_x(&rotated)
-    } else {
-        rotated
+/// The label as it sits on a tab against `edge`. On the side edges, `flip`
+/// turns the (now vertical) text 180°, so its top sits at the outer edge
+/// instead of the inner one.
+pub fn label_for_edge(label: &Image, edge: Edge, flip: bool) -> Image {
+    match edge {
+        Edge::Right => rotate(label, flip),
+        Edge::Left => rotate(label, !flip),
+        _ => label.clone(),
     }
 }
 

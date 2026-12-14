@@ -177,8 +177,9 @@ pub struct Settings {
     /// Tab corner roundness 0–100 %, and whether tabs show the app's name.
     pub roundness: i32,
     pub pill_names: bool,
-    /// Mirror tab names left-to-right (they run top-to-bottom on the side edges).
-    pub mirror_label: bool,
+    /// Turn tab names 180° on the side edges (top of the word at the outer
+    /// edge instead of the inner one).
+    pub flip_label: bool,
     /// Tab width: how far a tab stands out from the screen edge (px).
     pub tab_width: i32,
     /// Tab height: how long a tab is along the edge (px). Tabs never get
@@ -291,7 +292,7 @@ impl Default for Settings {
             colour_custom: 0xE5484D,
             roundness: 60,
             pill_names: false,
-            mirror_label: false,
+            flip_label: false,
             tab_width: 22,
             tab_height: 56,
             pill_gap: 10,
@@ -485,7 +486,7 @@ pub fn parse(text: &str) -> Settings {
             "plus_width" => s.plus_w = int(22, 8, 80),
             "plus_height" => s.plus_h = int(26, 8, 120),
             "pill_names" => s.pill_names = matches!(v.to_ascii_lowercase().as_str(), "true" | "yes" | "on" | "1"),
-            "mirror_label" => s.mirror_label = yes(v),
+            "flip_label" => s.flip_label = yes(v),
             "monitor" => s.monitor = int(0, 0, 16),
             "position" => s.position = int(20, 0, 100),
             "hotkey" => s.hotkey = v.to_string(),
@@ -575,7 +576,7 @@ tab_colour = {}         # window | logo | custom: where tab colours come from (a
 custom_colour = {:06X}      # the colour for custom (hex, no #)\n\
 roundness = {}              # tabs: 0 = soft corners, 100 = fully round ends\n\
 pill_names = {}          # tabs: show the app's name next to its icon\n\
-mirror_label = {}        # tabs: mirror names left-to-right (they run top-to-bottom on the side edges)\n\
+flip_label = {}        # tabs: flip names 180° (top at the outer edge instead of the inner one) on the side edges\n\
 tab_width = {}              # tabs: how far they stand out from the edge (px)\n\
 tab_height = {}             # tabs: how long they are along the edge (px)\n\
 tab_style = {}              # attached (grow out of the edge) | floating (pills off the edge) | glass (floating, see-through)\n\
@@ -636,7 +637,7 @@ faint_opacity = {}           # faint tabs' opacity, 10-80 %\n",
         s.colour_custom,
         s.roundness,
         s.pill_names,
-        s.mirror_label,
+        s.flip_label,
         s.tab_width,
         s.tab_height,
         if s.glass { "glass" } else if s.floating { "floating" } else { "attached" },
